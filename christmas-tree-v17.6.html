@@ -103,6 +103,36 @@
   @keyframes pulse{0%,100%{opacity:.35}50%{opacity:1}}
   #status.hide{opacity:0;}
 
+  /* ===== 实时调试状态条（左下角，低调） ===== */
+  #debug{
+    position:fixed;left:max(18px, env(safe-area-inset-left));
+    bottom:calc(36px + env(safe-area-inset-bottom));
+    z-index:12;display:flex;flex-direction:column;gap:4px;
+    font-size:10px;letter-spacing:.1em;color:var(--dim);
+    pointer-events:none;white-space:nowrap;max-width:60vw;
+    transition:opacity .8s ease;
+  }
+  #debug .row{display:flex;align-items:center;gap:6px;}
+  #debug .dot{width:5px;height:5px;border-radius:50%;background:#666;}
+  #debug .dot.on{background:var(--gold);box-shadow:0 0 8px var(--gold);}
+  #debug .dot.bad{background:#ff5a5a;box-shadow:0 0 8px #ff5a5a;}
+
+  /* ===== 手动兜底按钮组（手势不可用时可点） ===== */
+  #manual{
+    position:fixed;right:max(18px, env(safe-area-inset-right));
+    bottom:calc(76px + env(safe-area-inset-bottom));
+    z-index:14;display:flex;flex-direction:column;gap:8px;
+  }
+  #manual button{
+    width:44px;height:44px;border-radius:50%;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,207,107,.3);
+    color:rgba(255,226,168,.8);font-size:18px;line-height:1;
+    backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+    opacity:.38;transition:opacity .3s, transform .2s, border-color .3s;
+  }
+  #manual button:hover,#manual button:active{opacity:1;transform:scale(1.06);border-color:rgba(255,207,107,.7);}
+
   /* ===== 隐藏式上传按钮 ===== */
   #uploadBtn{
     position:fixed;right:max(18px, env(safe-area-inset-right));
@@ -220,6 +250,18 @@
 <!-- 提示 / 状态 -->
 <div id="hint"><b>✊</b> 聚合圣诞树 &nbsp;·&nbsp; <b>🖐</b> 炸开星云 &nbsp;·&nbsp; <b>👌</b> 弹出回忆</div>
 <div id="status"><span class="dot"></span><span id="statusText">待启动</span></div>
+<div id="debug">
+  <div class="row"><span class="dot" id="dbgCam"></span><span id="dbgCamText">摄像头：未启动</span></div>
+  <div class="row"><span class="dot" id="dbgModel"></span><span id="dbgModelText">模型：未加载</span></div>
+  <div class="row"><span class="dot" id="dbgHand"></span><span id="dbgHandText">手势：未检测到</span></div>
+</div>
+
+<!-- 手动兜底：手势不可用时可直接点切形态 -->
+<div id="manual">
+  <button id="btnFist" title="握拳·聚合圣诞树">✊</button>
+  <button id="btnOpen" title="张开·炸开星云">🖐</button>
+  <button id="btnPinch" title="捏合·弹出回忆">👌</button>
+</div>
 
 <!-- 隐藏式上传 -->
 <button id="uploadBtn" aria-label="上传回忆照片">＋</button>
@@ -975,11 +1017,23 @@ const gateBtn = document.getElementById('gateBtn');
 const statusEl = document.getElementById('status');
 const statusText = document.getElementById('statusText');
 const hintEl = document.getElementById('hint');
+const dbgCam = document.getElementById('dbgCam');
+const dbgCamText = document.getElementById('dbgCamText');
+const dbgModel = document.getElementById('dbgModel');
+const dbgModelText = document.getElementById('dbgModelText');
+const dbgHand = document.getElementById('dbgHand');
+const dbgHandText = document.getElementById('dbgHandText');
 
 let camStream = null;
 
 function setStatus(text) {
   statusText.textContent = text;
+}
+/* 调试条小灯：on=金(正常) / bad=红(失败) / 灰(未启动) */
+function setDot(el, state) {
+  el.classList.remove('on', 'bad');
+  if (state === 'on') el.classList.add('on');
+  else if (state === 'bad') el.classList.add('bad');
 }
 
 async function startCamera() {
@@ -1058,6 +1112,8 @@ async function initGesture() {
     gesture.recognizer = rec;
     gesture.ready = true;
     setStatus('举起手掌，试试握拳 / 张开 / 捏合');
+    setDot(dbgModel, 'on');
+    dbgModelText.textContent = '模型：就绪';
 
     // 用 rAF 驱动，内部按视频帧去重：兼容 iOS Safari 等没有 requestVideoFrameCallback 的环境
     const schedule = () => {
@@ -1066,7 +1122,9 @@ async function initGesture() {
     schedule();
   } catch (err) {
     console.error(err);
-    setStatus('手势模型加载失败 · 自动演示中');
+    setStatus('手势模型加载失败 · 可用右下角按钮手动切换');
+    setDot(dbgModel, 'bad');
+    dbgModelText.textContent = '模型：加载失败';
     startAutoDemo();
   }
 }
@@ -1084,6 +1142,8 @@ function tick() {
 
     if (!lm) {
       gesture.hasHand = false;
+      setDot(dbgHand, '');
+      dbgHandText.textContent = '手势：未检测到';
       return;
     }
     gesture.hasHand = true;
@@ -1095,6 +1155,9 @@ function tick() {
 
     // 手部横向位置 → 整体旋转
     gesture.rotationTarget = (0.5 - lm[9].x) * 2.4;
+
+    setDot(dbgHand, 'on');
+    dbgHandText.textContent = `手势：${catName || '关键点'} · 伸${extended} 捏${pinch.toFixed(2)}`;
 
     const now = performance.now();
 
@@ -1157,10 +1220,19 @@ async function boot() {
   try {
     await startCamera();
     setStatus('摄像头已连接 · 手放进右上角小窗');
+    setDot(dbgCam, 'on');
+    dbgCamText.textContent = '摄像头：已连接';
   } catch (err) {
     console.warn(err);
-    setStatus('摄像头未开启 · 自动演示中');
-    toast('摄像头没开（在应用内浏览器里常见）。想用手势，请在手机浏览器里打开本链接', 4600);
+    setDot(dbgCam, 'bad');
+    const name = err && err.name;
+    let reason = '摄像头：启动失败';
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') reason = '摄像头：权限被拒绝';
+    else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') reason = '摄像头：未找到设备';
+    else if (name === 'NotReadableError' || name === 'TrackStartError') reason = '摄像头：被占用';
+    dbgCamText.textContent = reason;
+    setStatus('摄像头不可用 · 可用右下角按钮手动切换');
+    toast('摄像头没调起来（' + reason + '）。请允许摄像头权限，或换 Chrome/Edge 打开；手势不可用时可点右下角按钮', 5200);
     startAutoDemo();
   }
 
@@ -1168,6 +1240,20 @@ async function boot() {
 }
 
 gateBtn.addEventListener('click', boot);
+
+/* 手动兜底：手势链路不可用时，直接点按钮切形态 / 弹回忆 */
+document.getElementById('btnFist').addEventListener('click', () => {
+  gesture.treeTarget = 1;
+  setStatus('手动 · 粒子螺旋汇聚');
+});
+document.getElementById('btnOpen').addEventListener('click', () => {
+  gesture.treeTarget = 0;
+  setStatus('手动 · 星云炸开');
+});
+document.getElementById('btnPinch').addEventListener('click', () => {
+  gesture.pinchImpulse = 1;
+  openPhotoAt(photoCursor++);
+});
 
 // 桌面端浏览器已授权过摄像头时可直接进入，无需再点
 (async () => {
